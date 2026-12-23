@@ -1,11 +1,11 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "rent_split_calc_v3";
+  const STORAGE_KEY = "rent_split_calc_v6";
   const PRORATE_DAYS = 23; // Jan 9 to Jan 31 (23 of 31 days)
   const JAN_DAYS = 31;
   const PRORATE = PRORATE_DAYS / JAN_DAYS;
-  const LOOP_FEE = 175;
+  const MOVEIN_EXTRA_FEE = 175;
   const RESERVATION_FEE = 1;
 
   // Exact lease quote defaults ($2,045 rent + $183 fees = $2,228/mo)
@@ -14,7 +14,7 @@
     includeUtilities: true,
     autopay: false, // -$20/mo off total apartment bill
     disneyWaiver: true, // Waives the $175 move-in fee
-    proportionalMoveIn: true, // Prorates master split on Jan 9 move-in
+    proportionalMoveIn: false, // Default: Split Jan 9 move-in evenly (fair!)
     nameMaster: "Jakub",
     nameRm1: "Marcus",
     nameRm2: "Ethan",
@@ -30,6 +30,7 @@
   let state = { ...DEFAULTS };
   let calc = null;
   let toastTimer = null;
+  let hashSyncTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -43,15 +44,76 @@
 
   const roundCents = (n) => Math.round(n * 100) / 100;
 
-  // UTF-8 safe Base64URL encoding for shareable links & compact share codes
-  function encodeState(obj) {
-    const bytes = new TextEncoder().encode(JSON.stringify(obj));
-    let bin = "";
-    bytes.forEach((b) => (bin += String.fromCharCode(b)));
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  // Clean base URL for GitHub Pages (strips tracking query params & old hashes)
+  function getBaseUrl() {
+    if (window.location.protocol === "file:") {
+      return window.location.href.split("#")[0];
+    }
+    return `${window.location.origin}${window.location.pathname}`;
   }
 
-  function decodeState(str) {
+  // Compact, human-readable share codes (e.g. "e=60&ap=1&el=160")
+  function encodeCompact(s) {
+    const p = new URLSearchParams();
+    p.set("e", String(s.extra));
+    if (s.includeUtilities !== DEFAULTS.includeUtilities) p.set("u", s.includeUtilities ? "1" : "0");
+    if (s.autopay !== DEFAULTS.autopay) p.set("ap", s.autopay ? "1" : "0");
+    if (s.disneyWaiver !== DEFAULTS.disneyWaiver) p.set("dw", s.disneyWaiver ? "1" : "0");
+    if (s.proportionalMoveIn !== DEFAULTS.proportionalMoveIn) p.set("pm", s.proportionalMoveIn ? "1" : "0");
+    if (s.electricEst !== DEFAULTS.electricEst) p.set("el", String(s.electricEst));
+    if (s.waterEst !== DEFAULTS.waterEst) p.set("w", String(s.waterEst));
+    if (s.baseRent !== DEFAULTS.baseRent) p.set("br", String(s.baseRent));
+    if (s.fees !== DEFAULTS.fees) p.set("f", String(s.fees));
+    if (s.autopayDiscount !== DEFAULTS.autopayDiscount) p.set("ad", String(s.autopayDiscount));
+    if (s.freeMonths !== DEFAULTS.freeMonths) p.set("fm", String(s.freeMonths));
+    if (s.nameMaster !== DEFAULTS.nameMaster) p.set("nm", s.nameMaster);
+    if (s.nameRm1 !== DEFAULTS.nameRm1) p.set("n1", s.nameRm1);
+    if (s.nameRm2 !== DEFAULTS.nameRm2) p.set("n2", s.nameRm2);
+    if (s.notes) p.set("note", s.notes);
+    return p.toString();
+  }
+
+  function getShareUrl() {
+    return `${getBaseUrl()}#${encodeCompact(state)}`;
+  }
+
+  // Keep browser address bar synced on GitHub Pages so direct URL copy works
+  function scheduleUrlSync() {
+    if (window.location.protocol === "file:") return;
+    clearTimeout(hashSyncTimer);
+    hashSyncTimer = setTimeout(() => {
+      try {
+        history.replaceState(null, "", `#${encodeCompact(state)}`);
+      } catch (_) {}
+    }, 250);
+  }
+
+  function decodeCompact(queryStr) {
+    const p = new URLSearchParams(queryStr);
+    if (!p.has("e") && !p.has("el") && !p.has("w") && !p.has("ap") && !p.has("pm") && !p.has("note")) {
+      return null;
+    }
+    const raw = {};
+    if (p.has("e")) raw.extra = Number(p.get("e"));
+    if (p.has("u")) raw.includeUtilities = p.get("u") === "1";
+    if (p.has("ap")) raw.autopay = p.get("ap") === "1";
+    if (p.has("dw")) raw.disneyWaiver = p.get("dw") === "1";
+    if (p.has("pm")) raw.proportionalMoveIn = p.get("pm") === "1";
+    if (p.has("el")) raw.electricEst = Number(p.get("el"));
+    if (p.has("w")) raw.waterEst = Number(p.get("w"));
+    if (p.has("br")) raw.baseRent = Number(p.get("br"));
+    if (p.has("f")) raw.fees = Number(p.get("f"));
+    if (p.has("ad")) raw.autopayDiscount = Number(p.get("ad"));
+    if (p.has("fm")) raw.freeMonths = Number(p.get("fm"));
+    if (p.has("nm")) raw.nameMaster = p.get("nm");
+    if (p.has("n1")) raw.nameRm1 = p.get("n1");
+    if (p.has("n2")) raw.nameRm2 = p.get("n2");
+    if (p.has("note")) raw.notes = p.get("note");
+    return raw;
+  }
+
+  // Backward-compatible Base64 decoder
+  function decodeBase64(str) {
     let b64 = str.replace(/-/g, "+").replace(/_/g, "/");
     while (b64.length % 4) b64 += "=";
     const bin = atob(b64);
@@ -128,6 +190,8 @@
     // Even 3-way baseline
     const evenBase = s.baseRent / 3;
     const feePP = netFees / 3;
+    const electricPP = s.electricEst / 3;
+    const waterPP = s.waterEst / 3;
     const utilPP = wholeUtil / 3;
     const evenApt = evenBase + feePP;
     const evenAllIn = evenApt + utilPP;
@@ -162,18 +226,16 @@
     // Jan 9 Move-In (Prorated 23/31 days)
     const janRent = roundCents(s.baseRent * PRORATE); // $1,517.26
     const janFees = roundCents(s.fees * PRORATE); // $135.77
-    const activeLoop = s.disneyWaiver ? 0 : LOOP_FEE;
-    const wholeMoveIn = roundCents(janRent + janFees + activeLoop); // $1,653.03 or $1,828.03
+    const activeExtraFee = s.disneyWaiver ? 0 : MOVEIN_EXTRA_FEE;
+    const wholeMoveIn = roundCents(janRent + janFees + activeExtraFee); // $1,653.03 or $1,828.03
 
     const evenMoveIn = wholeMoveIn / 3;
-    let masterMoveIn = evenMoveIn;
-    let otherMoveIn = evenMoveIn;
+    const shift = s.extra * PRORATE;
+    const proratedMasterMoveIn = janRent / 3 + shift + (janFees + activeExtraFee) / 3;
+    const proratedOtherMoveIn = Math.max(0, janRent / 3 - shift / 2 + (janFees + activeExtraFee) / 3);
 
-    if (s.proportionalMoveIn && s.extra > 0) {
-      const shift = s.extra * PRORATE;
-      masterMoveIn = janRent / 3 + shift + (janFees + activeLoop) / 3;
-      otherMoveIn = Math.max(0, janRent / 3 - shift / 2 + (janFees + activeLoop) / 3);
-    }
+    const masterMoveIn = s.proportionalMoveIn && s.extra > 0 ? proratedMasterMoveIn : evenMoveIn;
+    const otherMoveIn = s.proportionalMoveIn && s.extra > 0 ? proratedOtherMoveIn : evenMoveIn;
 
     return {
       activeDiscount,
@@ -183,6 +245,8 @@
       wholeAllIn,
       evenBase,
       feePP,
+      electricPP,
+      waterPP,
       utilPP,
       evenApt,
       evenAllIn,
@@ -205,9 +269,11 @@
       otherAvgAllIn,
       janRent,
       janFees,
-      activeLoop,
+      activeExtraFee,
       wholeMoveIn,
       evenMoveIn,
+      proratedMasterMoveIn,
+      proratedOtherMoveIn,
       masterMoveIn,
       otherMoveIn
     };
@@ -233,7 +299,7 @@
     $("nameRm2").value = state.nameRm2;
   }
 
-  function render() {
+  function render(syncUrl = false) {
     const s = state;
     const c = compute(s);
     calc = c;
@@ -248,6 +314,12 @@
     } else {
       $("sharedNoteBanner").classList.add("hidden");
     }
+
+    // Show/hide manual utilities panel & update per-person hints
+    $("manualUtilitiesPanel").classList.toggle("hidden", !showUtil);
+    $("electricPerPerson").textContent = `${fmt(c.electricPP)} / person`;
+    $("waterPerPerson").textContent = `${fmt(c.waterPP)} / person`;
+    $("utilTotalBadge").textContent = `${fmt(c.utilPP)}/person`;
 
     // Escalating funny banner
     const funny = getFunnyMessage(s.extra);
@@ -307,11 +379,11 @@
     badgeM.className = `delta-tag ${isEven ? "tag-even" : "tag-up"}`;
 
     $("mainLabelMaster").textContent = showUtil
-      ? "Normal Month (w/ Est. Utilities)"
+      ? "Normal Month (w/ Utilities)"
       : "Paid to Apartment (Normal Month)";
     $("mainValMaster").textContent = fmt(mVal);
     $("mainSubMaster").textContent = showUtil
-      ? `${fmt(c.masterApt)} to apt + ${fmt(c.utilPP)} est. utilities`
+      ? `${fmt(c.masterApt)} to apt + ${fmt(c.utilPP)} utilities`
       : `${fmt(c.masterBase)} base rent + ${fmt(c.feePP)} fees`;
     $("avgValMaster").textContent = `${fmt(showUtil ? c.masterAvgAllIn : c.masterAvgApt)}/mo`;
     $("moveInValMaster").textContent = fmt(c.masterMoveIn);
@@ -323,29 +395,51 @@
     badgeO.className = `delta-tag ${isEven ? "tag-even" : "tag-down"}`;
 
     $("mainLabelOthers").textContent = showUtil
-      ? "Normal Month (w/ Est. Utilities)"
+      ? "Normal Month (w/ Utilities)"
       : "Paid to Apartment (Normal Month)";
     $("mainValOthers").textContent = fmt(oVal);
     $("mainSubOthers").textContent = showUtil
-      ? `${fmt(c.otherApt)} to apt + ${fmt(c.utilPP)} est. utilities`
+      ? `${fmt(c.otherApt)} to apt + ${fmt(c.utilPP)} utilities`
       : `${fmt(c.otherBase)} base rent + ${fmt(c.feePP)} fees`;
     $("avgValOthers").textContent = `${fmt(showUtil ? c.otherAvgAllIn : c.otherAvgApt)}/mo`;
     $("moveInValOthers").textContent = fmt(c.otherMoveIn);
 
+    // Jan 9 Move-In Suggestion Card
+    const miPill = $("moveInStatusPill");
+    const miToggleLabel = $("moveInToggleLabel");
+    miToggleLabel.textContent = `Have ${s.nameMaster} pay a little more on move-in too`;
+
+    if (s.extra === 0) {
+      miPill.textContent = "Split Evenly";
+      miPill.className = "pill pill-green";
+      $("moveInSuggestionText").textContent =
+        `Move-in is split evenly at ${fmt(c.evenMoveIn)} each (${fmt(c.wholeMoveIn)} total${s.disneyWaiver ? " w/ $175 Disney fee waived" : ""}).`;
+    } else if (!s.proportionalMoveIn) {
+      miPill.textContent = "Split Evenly (Suggested)";
+      miPill.className = "pill pill-green";
+      $("moveInSuggestionText").textContent =
+        `Suggested: Split Jan 9 move-in evenly (${fmt(c.evenMoveIn)} each) since that's fair — but ${s.nameMaster} can also pay a little more (${fmt(c.proratedMasterMoveIn)} vs. ${fmt(c.proratedOtherMoveIn)} each) if it makes you guys feel better!`;
+    } else {
+      miPill.textContent = `${s.nameMaster} Pays Extra`;
+      miPill.className = "pill pill-purple";
+      $("moveInSuggestionText").textContent =
+        `${s.nameMaster} pays ${fmt(c.proratedMasterMoveIn)} and ${s.nameRm1} & ${s.nameRm2} pay ${fmt(c.proratedOtherMoveIn)} each (or uncheck below to split move-in evenly at ${fmt(c.evenMoveIn)} each).`;
+    }
+
     // Key Numbers at a Glance
     $("evenBaselineVal").textContent = `${fmt(showUtil ? c.evenAllIn : c.evenApt)}/ea`;
     $("evenBaselineSub").textContent = showUtil
-      ? `${fmt(c.evenApt)} to apt + ${fmt(c.utilPP)} est. utilities`
+      ? `${fmt(c.evenApt)} to apt + ${fmt(c.utilPP)} utilities`
       : `${fmt(c.evenBase)} base rent + ${fmt(c.feePP)} fees`;
 
     $("freeMonthsVal").textContent = `${fmt(showUtil ? c.freeAllInPP : c.freeAptPP)}/ea`;
     $("freeMonthsSub").textContent = showUtil
-      ? `Base rent is $0 — just ${fmt(c.freeAptPP)} fees + ${fmt(c.utilPP)} est. utilities`
+      ? `Base rent is $0 — just ${fmt(c.freeAptPP)} fees + ${fmt(c.utilPP)} utilities`
       : `Base rent is $0 — just ${fmt(c.freeAptPP)} apartment fees each`;
 
     $("wholeBillVal").textContent = fmt(totalBar);
     $("wholeBillSub").textContent = showUtil
-      ? `${fmt(c.wholeApt)} apartment bill + ${fmt(c.wholeUtil)} est. utilities`
+      ? `${fmt(c.wholeApt)} apartment bill + ${fmt(c.wholeUtil)} utilities`
       : s.autopay
       ? `${fmt(s.baseRent)} rent + ${fmt(s.fees)} fees - ${fmt(c.activeDiscount)} autopay`
       : `${fmt(s.baseRent)} base rent + ${fmt(s.fees)} monthly fees`;
@@ -353,6 +447,10 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     } catch (_) {}
+
+    if (syncUrl) {
+      scheduleUrlSync();
+    }
   }
 
   // Help (?) explanations with live math
@@ -372,13 +470,13 @@
           `${s.nameRm1} & ${s.nameRm2}: ${fmt(c.evenBase)} - ${fmt(c.otherSave)} = ${fmt(c.otherBase)} each`
       },
       utilities: {
-        title: "Estimated Electric & Water",
+        title: "Manual Electric & Water (Split Evenly)",
         desc:
-          "Electric and water/sewer are billed separately from the apartment quote. Everyone uses roughly the same amount regardless of bathroom, so utilities split evenly 3 ways. You can edit the estimates in 'Edit Numbers'.",
+          "Type your real or estimated monthly electric and water/sewer bills for the whole apartment. Because one person uses the same amount of water and electricity whether they have a private or shared bathroom, both bills split evenly 3 ways.",
         math:
-          `Electric estimate: ${fmt(s.electricEst)}/mo\n` +
-          `Water & sewer estimate: ${fmt(s.waterEst)}/mo\n` +
-          `Total ${fmt(c.wholeUtil)} ÷ 3 = ${fmt(c.utilPP)} per person`
+          `Electric: ${fmt(s.electricEst)} ÷ 3 = ${fmt(c.electricPP)}/person\n` +
+          `Water & Sewer: ${fmt(s.waterEst)} ÷ 3 = ${fmt(c.waterPP)}/person\n` +
+          `Combined: ${fmt(c.wholeUtil)} ÷ 3 = ${fmt(c.utilPP)}/person`
       },
       autopay: {
         title: "Autopay Discount (-$20/mo)",
@@ -391,24 +489,24 @@
       "main-master": {
         title: `${s.nameMaster}'s Monthly Total`,
         desc: showUtil
-          ? "Estimated total on a normal month (apartment payment + 1/3 of electric & water)."
+          ? "Total on a normal month (apartment payment + 1/3 of electric & water)."
           : "Amount paid directly to the apartment on the 10 normal (non-free) months.",
         math:
           `Base rent share: ${fmt(c.masterBase)}\n` +
           `Apartment fees (1/3): ${fmt(c.feePP)}\n` +
           `Paid to apartment: ${fmt(c.masterApt)}` +
-          (showUtil ? `\n+ Est. utilities (1/3): ${fmt(c.utilPP)}\nTotal: ${fmt(c.masterAllIn)}/mo` : "")
+          (showUtil ? `\n+ Utilities (1/3): ${fmt(c.utilPP)}\nTotal: ${fmt(c.masterAllIn)}/mo` : "")
       },
       "main-others": {
         title: `${s.nameRm1} & ${s.nameRm2}'s Monthly Total (Each)`,
         desc: showUtil
-          ? "Each roommate's estimated total on a normal month after taking half of the master suite's extra payment off their rent."
+          ? "Each roommate's total on a normal month after taking half of the master suite's extra payment off their rent."
           : "Amount each roommate pays directly to the apartment on the 10 normal months.",
         math:
           `Base rent share: ${fmt(c.otherBase)}\n` +
           `Apartment fees (1/3): ${fmt(c.feePP)}\n` +
           `Paid to apartment: ${fmt(c.otherApt)}` +
-          (showUtil ? `\n+ Est. utilities (1/3): ${fmt(c.utilPP)}\nTotal: ${fmt(c.otherAllIn)}/mo` : "")
+          (showUtil ? `\n+ Utilities (1/3): ${fmt(c.utilPP)}\nTotal: ${fmt(c.otherAllIn)}/mo` : "")
       },
       "avg-master": {
         title: `${s.nameMaster}'s 12-Month True Average`,
@@ -417,7 +515,7 @@
         math:
           `${c.paidMos} paid mos × ${fmt(c.masterBase)} + 12 mos × ${fmt(c.feePP)} fees\n` +
           `÷ 12 months = ${fmt(c.masterAvgApt)}/mo (apt only)` +
-          (showUtil ? `\n+ ${fmt(c.utilPP)} est. utilities = ${fmt(c.masterAvgAllIn)}/mo` : "")
+          (showUtil ? `\n+ ${fmt(c.utilPP)} utilities = ${fmt(c.masterAvgAllIn)}/mo` : "")
       },
       "avg-others": {
         title: `${s.nameRm1} & ${s.nameRm2}'s 12-Month Average (Each)`,
@@ -426,28 +524,36 @@
         math:
           `${c.paidMos} paid mos × ${fmt(c.otherBase)} + 12 mos × ${fmt(c.feePP)} fees\n` +
           `÷ 12 months = ${fmt(c.otherAvgApt)}/mo (apt only)` +
-          (showUtil ? `\n+ ${fmt(c.utilPP)} est. utilities = ${fmt(c.otherAvgAllIn)}/mo` : "")
+          (showUtil ? `\n+ ${fmt(c.utilPP)} utilities = ${fmt(c.otherAvgAllIn)}/mo` : "")
       },
       "movein-master": {
         title: `${s.nameMaster}'s Jan 9 Move-In`,
         desc:
-          `Covers prorated rent & fees for Jan 9–Jan 31 (23 of 31 days). Separate $${RESERVATION_FEE} total reservation fee is due at approval.`,
+          `Covers prorated rent & fees for Jan 9–Jan 31 (23 of 31 days). Separate $${RESERVATION_FEE} total reservation fee is due at approval. Default is split evenly, or toggle on the Jan 9 card to prorate.`,
         math: s.proportionalMoveIn && s.extra > 0
           ? `Prorated Jan rent (1/3): ${fmt(c.janRent / 3)}\n` +
             `Prorated master extra (23/31 × ${fmt(s.extra)}): +${fmt(s.extra * PRORATE)}\n` +
-            `Prorated fees${c.activeLoop ? " + $175 fee" : ""} (1/3): ${fmt((c.janFees + c.activeLoop) / 3)}\n` +
+            `Prorated fees${c.activeExtraFee ? " + $175 fee" : ""} (1/3): ${fmt((c.janFees + c.activeExtraFee) / 3)}\n` +
             `Total due Jan 9: ${fmt(c.masterMoveIn)}`
-          : `Whole move-in (${fmt(c.wholeMoveIn)}) ÷ 3 = ${fmt(c.evenMoveIn)}`
+          : `Whole move-in (${fmt(c.wholeMoveIn)}) ÷ 3 = ${fmt(c.evenMoveIn)} (split evenly)`
       },
       "movein-others": {
         title: `${s.nameRm1} & ${s.nameRm2}'s Jan 9 Move-In (Each)`,
-        desc: "Prorated charges for Jan 9–Jan 31 (23 of 31 days).",
+        desc: "Prorated charges for Jan 9–Jan 31 (23 of 31 days). Default is split evenly, or toggle on the Jan 9 card to prorate.",
         math: s.proportionalMoveIn && s.extra > 0
           ? `Prorated Jan rent (1/3): ${fmt(c.janRent / 3)}\n` +
             `Prorated roommate savings: -${fmt((s.extra * PRORATE) / 2)}\n` +
-            `Prorated fees${c.activeLoop ? " + $175 fee" : ""} (1/3): ${fmt((c.janFees + c.activeLoop) / 3)}\n` +
+            `Prorated fees${c.activeExtraFee ? " + $175 fee" : ""} (1/3): ${fmt((c.janFees + c.activeExtraFee) / 3)}\n` +
             `Total due Jan 9: ${fmt(c.otherMoveIn)}`
-          : `Whole move-in (${fmt(c.wholeMoveIn)}) ÷ 3 = ${fmt(c.evenMoveIn)}`
+          : `Whole move-in (${fmt(c.wholeMoveIn)}) ÷ 3 = ${fmt(c.evenMoveIn)} (split evenly)`
+      },
+      "movein-mode": {
+        title: "Jan 9 Move-In Split Options",
+        desc:
+          "Splitting upfront move-in costs evenly 3 ways is standard and fair, but toggling this on prorates the master extra across the 23 days of January (Jan 9–31) so the master pays a little more upfront too.",
+        math:
+          `Even split: ${fmt(c.evenMoveIn)} each\n` +
+          `Prorated split: ${s.nameMaster} ${fmt(c.proratedMasterMoveIn)} | ${s.nameRm1} & ${s.nameRm2} ${fmt(c.proratedOtherMoveIn)} each`
       },
       "even-baseline": {
         title: "Even 3-Way Baseline",
@@ -456,7 +562,7 @@
           `Base rent ÷ 3: ${fmt(c.evenBase)}\n` +
           `Fees ÷ 3: ${fmt(c.feePP)}\n` +
           `Paid to apt: ${fmt(c.evenApt)}/mo\n` +
-          `With est. utilities (+${fmt(c.utilPP)}): ${fmt(c.evenAllIn)}/mo`
+          `With utilities (+${fmt(c.utilPP)}): ${fmt(c.evenAllIn)}/mo`
       },
       "free-months": {
         title: "Feb & March (Free Base-Rent Months)",
@@ -464,7 +570,7 @@
         math:
           `Base rent: $0.00\n` +
           `Apartment fees (1/3): ${fmt(c.freeAptPP)}\n` +
-          `Est. utilities (1/3): ${fmt(c.utilPP)}\n` +
+          `Utilities (1/3): ${fmt(c.utilPP)}\n` +
           `Total per person: ${fmt(c.freeAllInPP)}/mo`
       },
       "whole-bill": {
@@ -475,17 +581,17 @@
           `Monthly fees ($12 liability + $168 cable/internet/trash bundle + $3 admin): ${fmt(s.fees)}\n` +
           `Autopay discount: -${fmt(c.activeDiscount)}\n` +
           `Apartment bill: ${fmt(c.wholeApt)}` +
-          (showUtil ? `\n+ Est. electric & water: ${fmt(c.wholeUtil)}\nAll-in total: ${fmt(c.wholeAllIn)}/mo` : "")
+          (showUtil ? `\n+ Electric & water: ${fmt(c.wholeUtil)}\nAll-in total: ${fmt(c.wholeAllIn)}/mo` : "")
       },
       "edit-electric": {
-        title: "Electric Estimate",
-        desc: "Estimated monthly electric bill for the whole apartment. Update once you know actual usage.",
-        math: `${fmt(s.electricEst)}/mo total → ${fmt(s.electricEst / 3)} per person`
+        title: "Manual Electric Bill (Whole Apartment)",
+        desc: "Enter the monthly electric bill for the whole apartment (default $145 estimate). Split evenly 3 ways.",
+        math: `${fmt(s.electricEst)}/mo ÷ 3 = ${fmt(c.electricPP)} per person`
       },
       "edit-water": {
-        title: "Water & Sewer Estimate",
-        desc: "Estimated monthly water & sewer bill for the whole apartment.",
-        math: `${fmt(s.waterEst)}/mo total → ${fmt(s.waterEst / 3)} per person`
+        title: "Manual Water & Sewer Bill (Whole Apartment)",
+        desc: "Enter the monthly water & sewer bill for the whole apartment (default $80 estimate). One person uses the same water whether using a private or shared bathroom, so it splits evenly 3 ways.",
+        math: `${fmt(s.waterEst)}/mo ÷ 3 = ${fmt(c.waterPP)} per person`
       },
       "edit-fees": {
         title: "Mandatory Monthly Apartment Fees",
@@ -494,15 +600,10 @@
       },
       "disney-waiver": {
         title: "$175 Move-In Fee Waiver",
-        desc: "The quote crossed out the $175 L.O.O.P. Advantage move-in fee for Disney Cast Members. Uncheck to see move-in totals if the fee is charged.",
+        desc: "The quote crossed out the $175 move-in fee for Disney Cast Members. Uncheck to see move-in totals if the fee is charged.",
         math:
           `Waived: ${fmt(c.janRent + c.janFees)} total (${fmt((c.janRent + c.janFees) / 3)} even)\n` +
-          `Not waived: ${fmt(c.janRent + c.janFees + LOOP_FEE)} total (${fmt((c.janRent + c.janFees + LOOP_FEE) / 3)} even)`
-      },
-      "movein-mode": {
-        title: "Prorate Master Split on Jan 9 Move-In",
-        desc: "Jan 9–31 is 23 of 31 days. Checked = applies 23/31 of the master extra to move-in. Unchecked = splits move-in evenly 3 ways.",
-        math: `Prorated shift: ${fmt(s.extra)} × 23/31 = +${fmt(s.extra * PRORATE)}`
+          `Not waived: ${fmt(c.janRent + c.janFees + MOVEIN_EXTRA_FEE)} total (${fmt((c.janRent + c.janFees + MOVEIN_EXTRA_FEE) / 3)} even)`
       }
     };
 
@@ -511,31 +612,53 @@
 
   // Export & Import helpers
   function refreshExportFields() {
-    const payload = { v: 3, ...state };
-    const code = encodeState(payload);
-    const baseUrl = window.location.href.split("#")[0];
-    $("exportCodeBox").value = code;
-    $("exportLinkBox").value = `${baseUrl}#s=${code}`;
+    $("exportCodeBox").value = encodeCompact(state);
+    $("exportLinkBox").value = getShareUrl();
+    $("localFileWarning").classList.toggle("hidden", window.location.protocol !== "file:");
   }
 
-  function importFromText(raw) {
+  function parseImportedPayload(raw) {
     const text = raw.trim();
     if (!text) throw new Error("Empty input");
 
-    let parsed;
-    const linkMatch = text.match(/#s=([A-Za-z0-9\-_]+)/);
-    if (linkMatch) {
-      parsed = decodeState(linkMatch[1]);
-    } else if (text.startsWith("{")) {
-      parsed = JSON.parse(text);
-    } else {
-      parsed = decodeState(text);
+    const hashIdx = text.indexOf("#");
+    const fragment = hashIdx !== -1 ? text.slice(hashIdx + 1) : text;
+
+    if (fragment.startsWith("s=")) {
+      return decodeBase64(fragment.slice(2));
     }
 
+    if (text.startsWith("{")) {
+      return JSON.parse(text);
+    }
+
+    const compact = decodeCompact(fragment);
+    if (compact) return compact;
+
+    return decodeBase64(fragment);
+  }
+
+  function loadFromHash() {
+    const hash = window.location.hash.slice(1);
+    if (!hash) return false;
+    try {
+      const parsed = parseImportedPayload(hash);
+      if (!parsed || typeof parsed !== "object") return false;
+      state = sanitizeState(parsed);
+      syncInputs();
+      render(false);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function importFromText(raw) {
+    const parsed = parseImportedPayload(raw);
     if (!parsed || typeof parsed !== "object") throw new Error("Invalid data");
     state = sanitizeState(parsed);
     syncInputs();
-    render();
+    render(true);
     closeModal("importModal");
     showToast("Roommate numbers loaded!");
   }
@@ -549,7 +672,7 @@
       `**Rent Split Breakdown (${fmt(c.wholeApt)}/mo apt bill${ap})**`,
       ``,
       `**Even 3-Way Split:**`,
-      `• Everyone: **${fmt(c.evenApt)}/mo** to apt (~**${fmt(c.evenAllIn)}/mo** w/ est. electric & water)`,
+      `• Everyone: **${fmt(c.evenApt)}/mo** to apt (~**${fmt(c.evenAllIn)}/mo** w/ utilities)`,
       ``
     ];
 
@@ -562,18 +685,27 @@
       );
     }
 
+    const moveInLine =
+      s.extra > 0 && !s.proportionalMoveIn
+        ? `• **Jan 9 Move-In:** Suggested to split evenly (**${fmt(c.evenMoveIn)} each**) since that's fair, though ${s.nameMaster} can also pay a little more (**${fmt(c.proratedMasterMoveIn)}** vs. **${fmt(c.proratedOtherMoveIn)} each**) if it makes you guys feel better!`
+        : s.extra > 0
+        ? `• **Jan 9 Move-In:** **${s.nameMaster} ${fmt(c.proratedMasterMoveIn)}** | **${s.nameRm1} & ${s.nameRm2} ${fmt(c.proratedOtherMoveIn)} each** (or **${fmt(c.evenMoveIn)} each** if split evenly)`
+        : `• **Jan 9 Move-In:** **${fmt(c.evenMoveIn)} each** (split evenly)`;
+
     lines.push(
-      `**Split Evenly 3 Ways:**`,
-      `• **Est. Electric & Water:** ~${fmt(c.utilPP)}/person (${fmt(c.wholeUtil)} total)`,
-      `• **Feb & Mar (${s.freeMonths} free rent mos):** **${fmt(c.freeAptPP)}/ea** to apt (~**${fmt(c.freeAllInPP)}/ea** w/ utilities)`,
-      `• **Jan 9 Move-In:** ${
-        s.proportionalMoveIn && s.extra > 0
-          ? `**${s.nameMaster} ${fmt(c.masterMoveIn)}** | **${s.nameRm1} & ${s.nameRm2} ${fmt(c.otherMoveIn)} each**`
-          : `**${fmt(c.evenMoveIn)}/ea** (even)`
-      }`
+      `**Shared Evenly 3 Ways:**`,
+      `• **Electric & Water:** ${fmt(c.utilPP)}/person (${fmt(s.electricEst)} electric + ${fmt(s.waterEst)} water)`,
+      `• **Feb & Mar (${s.freeMonths} free rent mos):** **${fmt(c.freeAptPP)}/ea** to apt (**${fmt(c.freeAllInPP)}/ea** w/ utilities)`,
+      moveInLine
     );
 
     if (s.notes) lines.push(``, `*Note: ${s.notes}*`);
+
+    // Automatically attach clickable calculator link with Discord embed preview when hosted
+    if (window.location.protocol !== "file:") {
+      lines.push(``, `Adjust & share back: [Apartment Rent Calculator](${getShareUrl()})`);
+    }
+
     return lines.join("\n");
   }
 
@@ -610,17 +742,21 @@
   }
 
   function bindEvents() {
+    window.addEventListener("hashchange", () => {
+      if (loadFromHash()) showToast("Loaded shared scenario!");
+    });
+
     // Slider & numeric input
     $("masterExtraSlider").addEventListener("input", (e) => {
       state.extra = Number(e.target.value);
       $("masterExtraInput").value = state.extra;
-      render();
+      render(true);
     });
 
     $("masterExtraInput").addEventListener("input", (e) => {
       state.extra = Math.max(0, Math.min(500, Number(e.target.value) || 0));
       $("masterExtraSlider").value = Math.min(150, state.extra);
-      render();
+      render(true);
     });
 
     // Presets
@@ -628,38 +764,38 @@
       btn.addEventListener("click", () => {
         state.extra = Number(btn.dataset.extra);
         syncInputs();
-        render();
+        render(true);
       });
     });
 
     // Switches
     $("toggleUtilities").addEventListener("change", (e) => {
       state.includeUtilities = e.target.checked;
-      render();
+      render(true);
     });
 
     $("toggleAutopay").addEventListener("change", (e) => {
       state.autopay = e.target.checked;
-      render();
+      render(true);
     });
 
     $("toggleDisneyWaiver").addEventListener("change", (e) => {
       state.disneyWaiver = e.target.checked;
-      render();
+      render(true);
     });
 
     $("toggleProportionalMoveIn").addEventListener("change", (e) => {
       state.proportionalMoveIn = e.target.checked;
-      render();
+      render(true);
     });
 
-    // Advanced numeric & name inputs
+    // Manual utilities, quote & name inputs
     const bindInput = (id, key, isNum = true) => {
       $(id).addEventListener("input", (e) => {
         state[key] = isNum
           ? Math.max(0, Number(e.target.value) || 0)
           : e.target.value.trim() || DEFAULTS[key];
-        render();
+        render(true);
       });
     };
 
@@ -675,16 +811,20 @@
 
     // Reset
     $("btnResetDefaults").addEventListener("click", () => {
+      clearTimeout(hashSyncTimer);
       state = { ...DEFAULTS };
-      if (window.location.hash.startsWith("#s=")) {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (_) {}
+      if (window.location.hash) {
         history.replaceState(null, "", window.location.pathname + window.location.search);
       }
       syncInputs();
-      render();
+      render(false);
       showToast("Reset to default numbers");
     });
 
-    // Export modal
+    // Share / Export modal
     $("btnOpenExport").addEventListener("click", () => {
       $("exportNoteInput").value = state.notes;
       refreshExportFields();
@@ -693,7 +833,7 @@
 
     $("exportNoteInput").addEventListener("input", (e) => {
       state.notes = e.target.value.trim().slice(0, 200);
-      render();
+      render(true);
       refreshExportFields();
     });
 
@@ -706,7 +846,7 @@
     });
 
     $("btnDownloadJson").addEventListener("click", () => {
-      const json = JSON.stringify({ v: 3, ...state }, null, 2);
+      const json = JSON.stringify({ v: 6, ...state }, null, 2);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -755,7 +895,7 @@
 
     // Copy for Discord
     $("btnCopyDiscord").addEventListener("click", () => {
-      copyToClipboard(buildDiscordText(), "Copied summary for Discord!");
+      copyToClipboard(buildDiscordText(), "Copied summary + link for Discord!");
     });
 
     // Help (?) bubbles & modal closing
@@ -792,24 +932,18 @@
   }
 
   function init() {
-    let fromLink = false;
-    if (window.location.hash.startsWith("#s=")) {
-      try {
-        state = sanitizeState(decodeState(window.location.hash.slice(3)));
-        fromLink = true;
-      } catch (_) {}
-    }
+    const fromLink = loadFromHash();
 
     if (!fromLink) {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) state = sanitizeState(JSON.parse(saved));
       } catch (_) {}
+      syncInputs();
+      render(false);
     }
 
-    syncInputs();
     bindEvents();
-    render();
 
     if (fromLink) showToast("Loaded shared scenario!");
   }

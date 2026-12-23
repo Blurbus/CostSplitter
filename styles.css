@@ -233,8 +233,9 @@ body {
 .pill {
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .pill-purple {
@@ -457,10 +458,92 @@ input[type="range"]::-moz-range-thumb {
   height: 18px;
   accent-color: var(--blue);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .switch-chip .help-btn {
   margin-left: auto;
+}
+
+/* Manual Utilities Panel */
+.util-panel {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.util-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.util-total-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: #93c5fd;
+  white-space: nowrap;
+}
+
+.util-input-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.money-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.money-input-wrap:focus-within {
+  border-color: var(--blue);
+}
+
+.money-input-wrap span {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.money-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  outline: none;
+  font-family: inherit;
+}
+
+.per-person-hint {
+  font-size: 0.78rem;
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.util-note {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 /* Result Cards */
@@ -573,6 +656,21 @@ input[type="range"]::-moz-range-thumb {
 .mini-row:first-child {
   border-top: none;
   padding-top: 0;
+}
+
+/* Jan 9 Move-In Suggestion Card */
+.movein-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--card-2);
+  border-left: 3px solid var(--green);
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.movein-toggle {
+  width: 100%;
 }
 
 /* At-a-Glance Summary */
@@ -767,7 +865,7 @@ input[type="range"]::-moz-range-thumb {
 
 .modal-body p {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 
 .math-box {
@@ -791,6 +889,19 @@ input[type="range"]::-moz-range-thumb {
   font-size: 0.8rem;
   font-weight: 700;
   color: #93c5fd;
+}
+
+.warn-hint {
+  font-size: 0.78rem;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+.warn-hint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .btn-row,
