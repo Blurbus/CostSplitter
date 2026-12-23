@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3-Way Rent Split Calculator</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Simple Header -->
+    <header class="header">
+      <div class="header-row">
+        <div>
+          <h1>Rent Split Calculator</h1>
+          <p class="subtitle">12-Month Lease • Jan 9 Move-In • 2 Free Rent Months</p>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <button id="btnOpenExport" class="btn btn-primary" type="button">Export / Share</button>
+        <button id="btnOpenImport" class="btn btn-secondary" type="button">Import</button>
+        <button id="btnCopyDiscord" class="btn btn-secondary" type="button">Copy for Discord</button>
+      </div>
+
+      <div id="sharedNoteBanner" class="shared-note hidden" role="status">
+        <span class="shared-note-tag">Shared Note</span>
+        <p id="sharedNoteText"></p>
+      </div>
+    </header>
+
+    <main class="stack">
+      <!-- 1. Slider & Quick Controls -->
+      <section class="card">
+        <div class="section-top">
+          <div>
+            <h2>Master Room & Private Bath Extra</h2>
+            <p class="muted">Slide to see even split vs. paying extra for the master.</p>
+          </div>
+          <button class="help-btn" type="button" data-help="slider" aria-label="How the slider works">?</button>
+        </div>
+
+        <div class="slider-header">
+          <div class="extra-input-box">
+            <span class="prefix">+$</span>
+            <input
+              id="masterExtraInput"
+              type="number"
+              min="0"
+              max="200"
+              step="1"
+              value="60"
+              aria-label="Extra monthly dollars paid for master suite"
+            />
+            <span class="unit">/mo</span>
+          </div>
+          <span id="sliderPill" class="pill pill-purple">Custom Split</span>
+        </div>
+
+        <input
+          id="masterExtraSlider"
+          type="range"
+          min="0"
+          max="150"
+          step="5"
+          value="60"
+          aria-label="Adjust extra monthly amount for master suite"
+        />
+        <div class="slider-ticks">
+          <span>$0 (Even)</span>
+          <span>+$50</span>
+          <span>+$100</span>
+          <span>+$150</span>
+        </div>
+
+        <!-- Escalating Funny Warning Banner -->
+        <div id="funnyBanner" class="funny-banner hidden" role="status" aria-live="polite">
+          <span id="funnyEmoji" class="funny-emoji" aria-hidden="true">🍚</span>
+          <p id="funnyText"></p>
+        </div>
+
+        <p id="sliderPlainSummary" class="plain-summary"></p>
+
+        <!-- Two Preset Options Only -->
+        <div class="preset-row">
+          <button class="preset-btn" type="button" data-extra="0">Even ($0)</button>
+          <button class="preset-btn active" type="button" data-extra="60">+$60 (-$30 each)</button>
+        </div>
+
+        <!-- Visual Split Bar -->
+        <div class="bar-block">
+          <div class="stacked-bar" aria-label="Visual monthly split">
+            <div id="barMaster" class="bar-seg seg-master"></div>
+            <div id="barRm1" class="bar-seg seg-rm1"></div>
+            <div id="barRm2" class="bar-seg seg-rm2"></div>
+          </div>
+          <div class="bar-legend">
+            <span><i class="dot seg-master"></i><b id="barLabelMaster"></b></span>
+            <span><i class="dot seg-rm1"></i><b id="barLabelRm1"></b></span>
+            <span><i class="dot seg-rm2"></i><b id="barLabelRm2"></b></span>
+          </div>
+        </div>
+
+        <!-- Two Simple Switches -->
+        <div class="switch-row">
+          <label class="switch-chip">
+            <input id="toggleUtilities" type="checkbox" checked />
+            <span>Include Est. Electric & Water</span>
+            <button class="help-btn" type="button" data-help="utilities" aria-label="Explain utilities estimate">?</button>
+          </label>
+
+          <label class="switch-chip">
+            <input id="toggleAutopay" type="checkbox" />
+            <span>Autopay Discount (-$20/mo)</span>
+            <button class="help-btn" type="button" data-help="autopay" aria-label="Explain autopay discount">?</button>
+          </label>
+        </div>
+      </section>
+
+      <!-- 2. Side-by-Side Result Cards -->
+      <section class="results-grid">
+        <!-- Master Suite Card -->
+        <article class="card result-card card-master">
+          <div class="result-top">
+            <div>
+              <h3 id="titleMaster">Jakub</h3>
+              <span class="role-label">Master Bedroom + Private Bath</span>
+            </div>
+            <span id="badgeMaster" class="delta-tag tag-up">+$60 vs even</span>
+          </div>
+
+          <div class="big-price-box">
+            <div class="label-with-help">
+              <span id="mainLabelMaster">Normal Month (w/ Est. Utilities)</span>
+              <button class="help-btn" type="button" data-help="main-master" aria-label="Explain Jakub monthly total">?</button>
+            </div>
+            <div id="mainValMaster" class="big-price">$877.67</div>
+            <div id="mainSubMaster" class="big-sub">$802.67 to apt + $75.00 est. utilities</div>
+          </div>
+
+          <div class="mini-rows">
+            <div class="mini-row">
+              <span class="label-with-help">
+                12-Mo True Avg
+                <button class="help-btn" type="button" data-help="avg-master" aria-label="Explain Jakub 12-month average">?</button>
+              </span>
+              <strong id="avgValMaster">$754.06/mo</strong>
+            </div>
+            <div class="mini-row">
+              <span class="label-with-help">
+                Jan 9 Move-In
+                <button class="help-btn" type="button" data-help="movein-master" aria-label="Explain Jakub Jan 9 move-in">?</button>
+              </span>
+              <strong id="moveInValMaster">$595.53</strong>
+            </div>
+          </div>
+        </article>
+
+        <!-- Shared Bath Roommates Card -->
+        <article class="card result-card card-others">
+          <div class="result-top">
+            <div>
+              <h3 id="titleOthers">Marcus & Ethan</h3>
+              <span class="role-label">Shared Bath • Price Per Person</span>
+            </div>
+            <span id="badgeOthers" class="delta-tag tag-down">-$30 each</span>
+          </div>
+
+          <div class="big-price-box">
+            <div class="label-with-help">
+              <span id="mainLabelOthers">Normal Month (w/ Est. Utilities)</span>
+              <button class="help-btn" type="button" data-help="main-others" aria-label="Explain Marcus and Ethan monthly total">?</button>
+            </div>
+            <div id="mainValOthers" class="big-price">$787.67</div>
+            <div id="mainSubOthers" class="big-sub">$712.67 to apt + $75.00 est. utilities</div>
+          </div>
+
+          <div class="mini-rows">
+            <div class="mini-row">
+              <span class="label-with-help">
+                12-Mo True Avg
+                <button class="help-btn" type="button" data-help="avg-others" aria-label="Explain Marcus and Ethan 12-month average">?</button>
+              </span>
+              <strong id="avgValOthers">$679.06/mo</strong>
+            </div>
+            <div class="mini-row">
+              <span class="label-with-help">
+                Jan 9 Move-In
+                <button class="help-btn" type="button" data-help="movein-others" aria-label="Explain Marcus and Ethan Jan 9 move-in">?</button>
+              </span>
+              <strong id="moveInValOthers">$528.76</strong>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 3. At-a-Glance Shared Costs & Baseline -->
+      <section class="card">
+        <div class="section-top">
+          <div>
+            <h2>Key Numbers at a Glance</h2>
+            <p class="muted">Tap any <strong>?</strong> to see the exact breakdown.</p>
+          </div>
+        </div>
+
+        <div class="summary-list">
+          <div class="summary-item">
+            <div>
+              <div class="label-with-help">
+                <strong>If Split Evenly (3 Ways)</strong>
+                <button class="help-btn" type="button" data-help="even-baseline" aria-label="Explain even 3-way split">?</button>
+              </div>
+              <div id="evenBaselineSub" class="item-sub">Before any master bedroom adjustment</div>
+            </div>
+            <div id="evenBaselineVal" class="item-val">$817.67/ea</div>
+          </div>
+
+          <div class="summary-item">
+            <div>
+              <div class="label-with-help">
+                <strong>Feb & March (2 Free Rent Months)</strong>
+                <button class="help-btn" type="button" data-help="free-months" aria-label="Explain free rent months">?</button>
+              </div>
+              <div id="freeMonthsSub" class="item-sub">Base rent is $0 — everyone splits fees & utilities</div>
+            </div>
+            <div id="freeMonthsVal" class="item-val text-green">$136.00/ea</div>
+          </div>
+
+          <div class="summary-item">
+            <div>
+              <div class="label-with-help">
+                <strong>Whole Apartment Monthly Total</strong>
+                <button class="help-btn" type="button" data-help="whole-bill" aria-label="Explain whole apartment monthly total">?</button>
+              </div>
+              <div id="wholeBillSub" class="item-sub">$2,045 rent + $183 fees + $225 est. utilities</div>
+            </div>
+            <div id="wholeBillVal" class="item-val">$2,453.00</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Collapsible Advanced Editor -->
+      <details class="card accordion">
+        <summary class="accordion-trigger">
+          <div>
+            <h2>Edit Numbers & Options</h2>
+            <p class="muted">Adjust utilities, lease amounts, move-in options, or names.</p>
+          </div>
+          <span class="arrow" aria-hidden="true">▼</span>
+        </summary>
+
+        <div class="accordion-body">
+          <div class="group-title">Estimated Utilities (Whole Apartment / Month)</div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="label-with-help">
+                Electric Est. ($/mo)
+                <button class="help-btn" type="button" data-help="edit-electric" aria-label="Explain electric estimate">?</button>
+              </span>
+              <input id="inputElectric" type="number" min="0" step="5" value="145" />
+            </label>
+            <label class="field">
+              <span class="label-with-help">
+                Water & Sewer Est. ($/mo)
+                <button class="help-btn" type="button" data-help="edit-water" aria-label="Explain water estimate">?</button>
+              </span>
+              <input id="inputWater" type="number" min="0" step="5" value="80" />
+            </label>
+          </div>
+
+          <div class="group-title">Lease Quote Amounts</div>
+          <div class="grid-2">
+            <label class="field">
+              <span>Base Rent ($/mo)</span>
+              <input id="inputBaseRent" type="number" min="0" step="1" value="2045" />
+            </label>
+            <label class="field">
+              <span class="label-with-help">
+                Monthly Fees ($/mo)
+                <button class="help-btn" type="button" data-help="edit-fees" aria-label="Explain monthly fees">?</button>
+              </span>
+              <input id="inputFees" type="number" min="0" step="1" value="183" />
+            </label>
+            <label class="field">
+              <span>Autopay Discount ($/mo)</span>
+              <input id="inputAutopayAmt" type="number" min="0" step="1" value="20" />
+            </label>
+            <label class="field">
+              <span>Free Base-Rent Months</span>
+              <input id="inputFreeMonths" type="number" min="0" max="6" step="1" value="2" />
+            </label>
+          </div>
+
+          <div class="group-title">Jan 9 Move-In Options</div>
+          <div class="check-stack">
+            <label class="check-line">
+              <input id="toggleDisneyWaiver" type="checkbox" checked />
+              <span>$175 Move-In Fee Waived (Disney discount)</span>
+              <button class="help-btn" type="button" data-help="disney-waiver" aria-label="Explain $175 fee waiver">?</button>
+            </label>
+            <label class="check-line">
+              <input id="toggleProportionalMoveIn" type="checkbox" checked />
+              <span>Apply Master Split to Jan 9 Move-In (Prorated)</span>
+              <button class="help-btn" type="button" data-help="movein-mode" aria-label="Explain prorated move-in">?</button>
+            </label>
+          </div>
+
+          <div class="group-title">Roommate Names</div>
+          <div class="grid-3">
+            <label class="field">
+              <span>Master Suite</span>
+              <input id="nameMaster" type="text" value="Jakub" maxlength="20" />
+            </label>
+            <label class="field">
+              <span>Roommate 2</span>
+              <input id="nameRm1" type="text" value="Marcus" maxlength="20" />
+            </label>
+            <label class="field">
+              <span>Roommate 3</span>
+              <input id="nameRm2" type="text" value="Ethan" maxlength="20" />
+            </label>
+          </div>
+
+          <div class="settings-actions">
+            <button id="btnResetDefaults" class="btn btn-danger" type="button">Reset Defaults</button>
+          </div>
+        </div>
+      </details>
+    </main>
+  </div>
+
+  <!-- Help (?) Modal -->
+  <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="helpTitle">How This Works</h3>
+        <button class="close-btn" type="button" data-close="helpModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="helpDesc"></p>
+        <div id="helpMath" class="math-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export / Share Modal -->
+  <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="exportTitle">Export / Share Your Numbers</h3>
+        <button class="close-btn" type="button" data-close="exportModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>Optional Note for Roommates</span>
+          <input
+            id="exportNoteInput"
+            type="text"
+            maxlength="200"
+            placeholder="e.g., What if we do +$60 with autopay on?"
+          />
+        </label>
+
+        <div class="export-group">
+          <span class="export-title">Share Code (Best for Discord — works anywhere)</span>
+          <textarea id="exportCodeBox" rows="3" readonly></textarea>
+          <div class="btn-row">
+            <button id="btnCopyCode" class="btn btn-primary" type="button">Copy Share Code</button>
+            <button id="btnDownloadJson" class="btn btn-secondary" type="button">Save .json File</button>
+          </div>
+        </div>
+
+        <div class="export-group">
+          <span class="export-title">Direct Link (Works if hosted online)</span>
+          <div class="copy-row">
+            <input id="exportLinkBox" type="text" readonly />
+            <button id="btnCopyLink" class="btn btn-secondary" type="button">Copy Link</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Modal -->
+  <div id="importModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="importTitle">Import Roommate Numbers</h3>
+        <button class="close-btn" type="button" data-close="importModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Paste a Share Code or Share Link from Marcus or Ethan, or upload their .json file.</p>
+        <textarea id="importInputBox" rows="4" placeholder="Paste share code, link, or JSON here..."></textarea>
+        <div id="importError" class="error-msg hidden"></div>
+        <div class="btn-row">
+          <button id="btnLoadImport" class="btn btn-primary" type="button">Load Numbers</button>
+          <label class="btn btn-secondary">
+            Upload .json File
+            <input id="importFileInput" type="file" accept=".json,application/json,text/plain" hidden />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
